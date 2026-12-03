@@ -141,6 +141,9 @@ export function parseNuStatement(pages: string[][]): ParsedStatement {
     totalDebt: amountAfter(/DEUDA TOTAL HASTA EL/),
     interest: amountAfter(/\nIntereses/),
     conversionFees: amountAfter(/Cargos por conversi[oó]n/),
+    // "Tu cupo definido $1.000.000,00" y "Usado $888.461,95"
+    creditLimit: amountAfter(/cupo definido/) || undefined,
+    limitUsed: amountAfter(/\bUsado\b/) || undefined,
     movements
   }
 }

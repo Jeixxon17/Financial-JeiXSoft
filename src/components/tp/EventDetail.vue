@@ -61,7 +61,7 @@
         @click="emit('openTx', tx)"
       >
         <span class="flex min-w-0 flex-1 flex-col">
-          <span class="truncate text-sm font-semibold">{{ tx.description || categoryName(tx.category) }}</span>
+          <span class="truncate text-sm font-semibold">{{ txTitle(tx, categoryName(tx.category)) }}</span>
           <span class="text-xs text-ink-faint">{{ shortDate(parseISO(tx.date)) }} · {{ categoryName(tx.category) }}</span>
         </span>
         <span class="text-sm font-semibold whitespace-nowrap tabular-nums">−{{ money(tx.amount) }}</span>
@@ -111,7 +111,7 @@ import TpButton from './TpButton.vue'
 import TpConfirm from './TpConfirm.vue'
 import { eventIcon } from './eventIcons'
 import { eventDays, eventRange } from './eventFormat'
-import { money, parseISO, shortDate } from './format'
+import { money, parseISO, shortDate, txTitle } from './format'
 import { useFinanceStore } from '@/stores/finance'
 import { todayISO } from '@/utils/dates'
 import type { SpendingEvent, Transaction } from '@/interfaces'

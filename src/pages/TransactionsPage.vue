@@ -277,7 +277,7 @@ import TpSheet from '@/components/tp/TpSheet.vue'
 import TpSkeleton from '@/components/tp/TpSkeleton.vue'
 import TxDetail from '@/components/tp/TxDetail.vue'
 import TxForm from '@/components/tp/TxForm.vue'
-import { dayTitle, fieldInput, fieldLabel, isTransfer, mediumDate, money, parseISO, signedAmount, txIcon } from '@/components/tp/format'
+import { dayTitle, fieldInput, fieldLabel, isTransfer, mediumDate, money, parseISO, signedAmount, txIcon, txTitle } from '@/components/tp/format'
 import { useFinanceStore } from '@/stores/finance'
 import { addDaysISO, dateInMonth, toISODate, todayISO } from '@/utils/dates'
 import type { Transaction } from '@/interfaces'
@@ -411,7 +411,7 @@ const filtered = computed(() => {
     .filter(t => !categoryId.value || t.category === categoryId.value)
     .filter(t => {
       if (!q) return true
-      const text = `${t.description} ${categoryName(t.category)} ${accountName(t.accountId)}`.toLowerCase()
+      const text = `${t.description} ${t.bankText || '} ${t.loanPerson || '} ${categoryName(t.category)} ${accountName(t.accountId)}`.toLowerCase()
       return text.includes(q) || (digits.length >= 3 && String(Math.round(t.amount)).includes(digits))
     })
     .sort((a, b) => b.date.localeCompare(a.date))
@@ -434,7 +434,7 @@ const items = computed(() =>
       const category = transfer ? 'Transferencia' : categoryName(tx.category)
       return {
         tx,
-        title: tx.description || category,
+        title: txTitle(tx, category),
         category,
         account,
         meta: `${category} · ${account}`,

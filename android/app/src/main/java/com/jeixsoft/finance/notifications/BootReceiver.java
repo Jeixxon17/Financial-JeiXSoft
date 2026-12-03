@@ -11,5 +11,7 @@ public class BootReceiver extends BroadcastReceiver {
         KeepAliveWorker.schedule(context);
         KeepAliveWorker.ensureConnected(context);
         UploadWorker.uploadNow(context);
+        // Las alarmas se borran al apagar el celular: retoma el recordatorio
+        PendingReminder.restore(context);
     }
 }

@@ -341,7 +341,7 @@ import {
 import TpLayout from '@/layouts/TpLayout.vue'
 import TxForm from '@/components/tp/TxForm.vue'
 import TxDetail from '@/components/tp/TxDetail.vue'
-import { isTransfer, money, parseISO, signedAmount, txIcon } from '@/components/tp/format'
+import { isTransfer, money, parseISO, signedAmount, txIcon, txTitle } from '@/components/tp/format'
 import type { Transaction } from '@/interfaces'
 import BankCardFace from '@/components/tp/BankCardFace.vue'
 import BankCardSkeleton from '@/components/tp/BankCardSkeleton.vue'
@@ -450,7 +450,7 @@ const recent = computed(() =>
         id: tx.id,
         raw: tx,
         income: tx.type === 'income' && !isTransfer(tx),
-        title: tx.description || category,
+        title: txTitle(tx, category),
         category,
         account: store.getAccountById(tx.accountId)?.name || '',
         date: shortDate(parseISO(tx.date)),

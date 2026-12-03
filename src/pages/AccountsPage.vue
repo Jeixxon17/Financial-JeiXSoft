@@ -69,12 +69,14 @@
     @pay="acc => { detailId = null; payCard = acc.id }"
     @statement="acc => { detailId = null; withConsent('statements', () => (statementAccount = acc)) }"
     @reconcile="acc => { detailId = null; reconcileAccount = acc }"
+    @adjust="acc => { detailId = null; adjustAccount = acc }"
     @edit="acc => { detailId = null; form = { account: acc } }"
   />
   <AccountForm v-if="form" :account="form.account" @close="form = null" />
   <TxForm v-if="payCard" :pay-card="payCard" @close="payCard = null" />
   <StatementImportModal v-if="statementAccount" :key="statementAccount.id" :account="statementAccount" @close="statementAccount = null" />
   <BankReconcileModal v-if="reconcileAccount" :key="'r' + reconcileAccount.id" :account="reconcileAccount" @close="reconcileAccount = null" />
+  <BalanceAdjustModal v-if="adjustAccount" :key="'a' + adjustAccount.id" :account="adjustAccount" @close="adjustAccount = null" />
   <!-- Autorización para leer extractos (la primera vez) -->
   <ConsentSheet v-if="asking" :kind="asking" @accept="accepted" @cancel="cancelled" />
 </template>
@@ -92,6 +94,7 @@ import AccountForm from '@/components/tp/AccountForm.vue'
 import TxForm from '@/components/tp/TxForm.vue'
 import StatementImportModal from '@/components/modals/StatementImportModal.vue'
 import BankReconcileModal from '@/components/modals/BankReconcileModal.vue'
+import BalanceAdjustModal from '@/components/modals/BalanceAdjustModal.vue'
 import ConsentSheet from '@/components/legal/ConsentSheet.vue'
 import { useConsent } from '@/services/consent.service'
 import { bankCardClass } from '@/components/tp/cards'
@@ -140,6 +143,7 @@ const payCard = ref<string | null>(null)
 const statementAccount = ref<Account | null>(null)
 const { asking, withConsent, accepted, cancelled } = useConsent()
 const reconcileAccount = ref<Account | null>(null)
+const adjustAccount = ref<Account | null>(null)
 
 onMounted(() => {
   store.loadAccounts()

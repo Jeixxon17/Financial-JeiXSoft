@@ -2,10 +2,11 @@ export function formatCurrency(amount: number, currency = 'COP'): string {
   const formatter = new Intl.NumberFormat('es-CO', {
     style: 'currency',
     currency,
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 0
+    // Con centavos se muestran los dos decimales ($ 51.833,05); sin ellos, ninguno
+    minimumFractionDigits: Math.round(Math.abs(amount) * 100) % 100 ? 2 : 0,
+    maximumFractionDigits: 2
   })
-  return formatter.format(Math.abs(amount))
+  return formatter.format(Math.round(Math.abs(amount) * 100) / 100)
 }
 
 export function formatCompact(amount: number): string {

@@ -37,6 +37,10 @@
         <Scale :stroke-width="1.75" aria-hidden="true" />
         Cuadrar con el banco
       </TpButton>
+      <TpButton v-if="!isCredit" variant="secondary" @click="emit('adjust', account)">
+        <Scale :stroke-width="1.75" aria-hidden="true" />
+        Ajustar saldo
+      </TpButton>
       <TpButton variant="secondary" @click="emit('edit', account)">
         <Pencil :stroke-width="1.75" aria-hidden="true" />
         Editar
@@ -61,7 +65,7 @@
           <component :is="txIcon(tx)" :stroke-width="1.75" aria-hidden="true" />
         </span>
         <span class="flex min-w-0 flex-1 flex-col">
-          <span class="truncate text-sm font-semibold">{{ tx.description || categoryName(tx) }}</span>
+          <span class="truncate text-sm font-semibold">{{ txTitle(tx, categoryName(tx)) }}</span>
           <span class="text-xs text-ink-faint">
             {{ shortDate(parseISO(tx.date)) }}
             <template v-if="tx.installments && tx.installments > 1"> · {{ tx.installments }} cuotas</template>
@@ -95,7 +99,7 @@ import TpConfirm from './TpConfirm.vue'
 import BankCardFace from './BankCardFace.vue'
 import { bankCardClass } from './cards'
 import { useAccountCards } from './useAccountCards'
-import { isTransfer, parseISO, shortDate, signedAmount, txIcon } from './format'
+import { isTransfer, parseISO, shortDate, signedAmount, txIcon, txTitle } from './format'
 import { useFinanceStore } from '@/stores/finance'
 import { toISODate } from '@/utils/dates'
 import type { Account, Transaction } from '@/interfaces'
@@ -106,6 +110,7 @@ const emit = defineEmits<{
   pay: [account: Account]
   statement: [account: Account]
   reconcile: [account: Account]
+  adjust: [account: Account]
   edit: [account: Account]
 }>()
 

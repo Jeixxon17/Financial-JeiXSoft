@@ -73,7 +73,7 @@ import { Copy, Pencil, Trash2 } from 'lucide-vue-next'
 import TpSheet from './TpSheet.vue'
 import TpButton from './TpButton.vue'
 import TpConfirm from './TpConfirm.vue'
-import { isTransfer, mediumDate, money, parseISO, txIcon, txTypeLabel } from './format'
+import { isTransfer, mediumDate, money, parseISO, txIcon, txTitle, txTypeLabel } from './format'
 import { useFinanceStore } from '@/stores/finance'
 import type { Transaction } from '@/interfaces'
 
@@ -105,7 +105,7 @@ const pair = computed(() =>
 const accountName = (id?: string) => (id && store.getAccountById(id)?.name) || '—'
 const categoryName = computed(() => store.getCategoryById(props.tx.category)?.name || 'Sin categoría')
 
-const title = computed(() => props.tx.description || (transfer.value ? 'Transferencia' : categoryName.value))
+const title = computed(() => txTitle(props.tx, transfer.value ? 'Transferencia' : categoryName.value))
 
 const amountText = computed(() => {
   if (transfer.value) return money(props.tx.amount)
@@ -134,6 +134,12 @@ const rows = computed(() => {
     list.push({ label: tx.type === 'income' ? 'Entró a' : 'Cuenta', value: accountName(tx.accountId) })
     list.push({ label: 'Categoría', value: categoryName.value })
   }
+
+  if (tx.category === 'loan' && tx.loanPerson) {
+    list.push({ label: tx.type === 'income' ? 'Te pagó' : 'Prestado a', value: tx.loanPerson })
+  }
+  for (const s of tx.splits || []) list.push({ label: `Le toca a ${s.person}`, value: money(s.amount) })
+  if (tx.bankText && tx.description) list.push({ label: 'Mensaje del banco', value: tx.bankText })
 
   const event = tx.eventId ? store.events.find(e => e.id === tx.eventId) : undefined
   if (event) list.push({ label: 'Viaje o evento', value: event.name })

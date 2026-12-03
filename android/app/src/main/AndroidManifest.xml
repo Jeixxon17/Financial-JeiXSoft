@@ -43,6 +43,9 @@
             </intent-filter>
         </receiver>
 
+        <!-- Recordatorio cada 10 minutos mientras haya algo en "Por confirmar" -->
+        <receiver android:name=".notifications.ReminderReceiver" android:exported="false" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"
@@ -61,4 +64,8 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- Recuperar SMS del banco de días en que el lector no los tomó -->
     <uses-permission android:name="android.permission.READ_SMS" />
+    <!-- Avisos de "Por confirmar" (Android 13+ pide permiso para mostrar notificaciones) -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Recordatorio exacto cada 10 min (el usuario lo activa en "Alarmas y recordatorios") -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
 </manifest>

@@ -78,6 +78,26 @@ export interface Transaction {
   recurringId?: string
   // Viaje o evento al que pertenece el gasto (vacío = ninguno)
   eventId?: string
+  // Texto de la notificación o SMS del banco tal como llegó (no se edita).
+  // `description` es lo que escribe el usuario para darle sentido
+  bankText?: string
+  // Préstamo (categoría 'loan'): a quién se le prestó (gasto) o quién pagó (ingreso)
+  loanPerson?: string
+  // Gasto compartido: lo que le toca pagar a cada quien (se lo deben al usuario)
+  splits?: TransactionSplit[]
+}
+
+// Persona a la que se le presta o con la que se comparten gastos ("Me deben").
+// Los movimientos la nombran por su nombre (`loanPerson`, `splits[].person`)
+export interface Person {
+  id: string
+  name: string
+  createdAt: string
+}
+
+export interface TransactionSplit {
+  person: string
+  amount: number
 }
 
 // Viaje o evento: agrupa gastos de algo concreto (ej: "Bogotá", "Boda de Ana")

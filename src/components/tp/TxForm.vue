@@ -58,7 +58,7 @@
             ref="amountInput"
             v-model="amountText"
             data-amount
-            inputmode="numeric"
+            inputmode="decimal" @beforeinput="decimalDot"
             autocomplete="off"
             placeholder="0"
             aria-label="Monto en pesos"
@@ -75,9 +75,12 @@
             <span :class="fieldLabel">Desde</span>
             <select v-model="form.accountId" :class="fieldInput">
               <option value="" disabled>Elige la cuenta</option>
-              <option v-for="acc in sourceAccounts" :key="acc.id" :value="acc.id">{{ acc.name }}</option>
+              <option v-for="acc in sourceAccounts" :key="acc.id" :value="acc.id">
+                {{ acc.name }}{{ acc.type === 'credit' ? ' (avance)' : '' }}
+              </option>
             </select>
             <small v-if="sourceBalance !== null" class="text-xs text-ink-faint">Saldo {{ money(sourceBalance) }}</small>
+            <small v-else-if="isAdvance" class="text-xs text-ink-faint">Avance: queda como deuda de la tarjeta, a cuotas</small>
           </label>
           <label class="flex flex-col gap-1.5">
             <span :class="fieldLabel">Hacia</span>
@@ -122,10 +125,28 @@
 
       <!-- Gasto o ingreso: categoría (las más usadas primero; "Más" busca entre todas o crea una) -->
       <div v-else class="flex flex-col gap-2">
-        <span :class="fieldLabel">Categoría</span>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <span :class="fieldLabel">{{ form.loan ? (form.type === 'income' ? '¿Quién te pagó?' : '¿A quién le prestaste?') : 'Categoría' }}</span>
+          <!-- Préstamo: no es gasto ni ingreso, queda en "Me deben" -->
+          <button
+            v-if="!isTransferLeg"
+            type="button"
+            class="inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors [&_svg]:size-3.5"
+            :class="form.loan ? 'border-primary bg-primary-soft text-ink' : 'border-line bg-surface-200 text-ink-muted hover:text-ink'"
+            :aria-pressed="form.loan"
+            @click="toggleLoan"
+          >
+            <HandCoins :stroke-width="1.75" aria-hidden="true" />
+            {{ form.type === 'income' ? 'Me pagaron un préstamo' : 'Es un préstamo' }}
+          </button>
+        </div>
         <p v-if="isTransferLeg" class="m-0 text-[13px]/[19px] text-ink-faint">
           Es parte de una transferencia: la categoría no se cambia.
         </p>
+        <template v-else-if="form.loan">
+          <input v-model="form.loanPerson" list="tp-people" :class="fieldInput" placeholder="Nombre. Ej: Alex" autocomplete="off" />
+          <small class="text-xs text-ink-faint">{{ loanHint }}</small>
+        </template>
         <CategoryPicker v-else v-model="form.category" :type="form.type === 'income' ? 'income' : 'expense'" />
       </div>
 
@@ -163,14 +184,65 @@
         </div>
       </div>
 
+      <!-- Lo que dijo el banco: queda tal cual, no se edita -->
+      <div v-if="bankText" class="flex flex-col gap-1.5">
+        <span class="flex items-center gap-1.5 text-[13px]/[18px] font-medium text-ink-muted [&_svg]:size-3.5">
+          <LockKeyhole :stroke-width="1.75" aria-hidden="true" />
+          Mensaje del banco
+        </span>
+        <p class="m-0 rounded-tile border border-line bg-surface-200/50 px-4 py-3 text-sm text-ink-muted">{{ bankText }}</p>
+      </div>
+
       <label class="flex flex-col gap-1.5">
-        <span :class="fieldLabel">Descripción</span>
+        <span :class="fieldLabel">{{ bankText ? 'Tu descripción (opcional)' : 'Descripción' }}</span>
         <input
           v-model="form.description"
           :class="fieldInput"
-          :placeholder="form.type === 'transfer' ? 'Se llena sola si la dejas vacía' : 'Ej: Mercado de la semana'"
+          :placeholder="form.type === 'transfer' ? 'Se llena sola si la dejas vacía' : bankText ? 'Para qué fue. Ej: Almuerzo con el equipo' : 'Ej: Mercado de la semana'"
         />
       </label>
+
+      <!-- Gasto compartido: lo que le toca a cada quien queda en "Me deben" -->
+      <div v-if="canSplit" class="flex flex-col gap-3 rounded-card border border-line bg-surface-200/50 p-4">
+        <label class="flex cursor-pointer items-start gap-3">
+          <input v-model="splitOn" type="checkbox" class="mt-0.5 size-4 shrink-0 accent-primary" />
+          <span class="text-sm">
+            Dividir con otras personas
+            <small class="mt-0.5 block text-xs text-ink-faint">Lo que les toca queda en Viajes y eventos › Me deben</small>
+          </span>
+        </label>
+        <template v-if="splitOn">
+          <div v-for="(row, i) in splitRows" :key="i" class="grid grid-cols-[minmax(0,1fr)_130px_auto] items-center gap-2">
+            <input v-model="row.person" list="tp-people" :class="fieldInput" placeholder="Nombre" autocomplete="off" :aria-label="`Persona ${i + 1}`" />
+            <input
+              :value="row.text"
+              inputmode="decimal" @beforeinput="decimalDot"
+              :class="[fieldInput, 'text-right tabular-nums']"
+              placeholder="$ 0"
+              :aria-label="`Le toca a la persona ${i + 1}`"
+              @input="row.text = amountInputText(($event.target as HTMLInputElement).value)"
+            />
+            <button type="button" class="grid size-10 cursor-pointer place-items-center rounded-full text-ink-faint hover:text-ink [&_svg]:size-4" aria-label="Quitar" @click="splitRows.splice(i, 1)">
+              <X :stroke-width="1.75" aria-hidden="true" />
+            </button>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <TpButton variant="secondary" size="sm" @click="splitRows.push({ person: '', text: '' })">Agregar persona</TpButton>
+            <TpButton variant="secondary" size="sm" :disabled="!form.amount || !splitRows.length" @click="splitEqually">Partes iguales</TpButton>
+            <label class="flex cursor-pointer items-center gap-2 text-xs text-ink-muted">
+              <input v-model="splitIncludeMe" type="checkbox" class="size-3.5 accent-primary" />
+              Contarme a mí
+            </label>
+          </div>
+          <p class="m-0 text-xs text-ink-faint">
+            Te deben {{ money(splitTotal) }} · tu parte {{ money(Math.max(0, form.amount - splitTotal)) }}
+            <span v-if="splitTotal > form.amount" class="text-warning"> · lo repartido pasa del total</span>
+          </p>
+        </template>
+      </div>
+      <datalist id="tp-people">
+        <option v-for="p in store.people" :key="p.key" :value="p.name" />
+      </datalist>
 
       <!-- Compra en dólares: la tarjeta cobra una comisión aparte -->
       <label v-if="showFx" class="flex cursor-pointer items-start gap-3 rounded-tile border border-line bg-surface-200 px-4 py-3">
@@ -274,7 +346,8 @@ import TpSheet from './TpSheet.vue'
 import TpButton from './TpButton.vue'
 import CategoryPicker from './CategoryPicker.vue'
 import { eventIcon } from './eventIcons'
-import { fieldInput, fieldLabel, mediumDate, money, parseISO, plain, shortDate } from './format'
+import { HandCoins, LockKeyhole, X } from 'lucide-vue-next'
+import { amountInputText, amountToInput, fieldInput, decimalDot, fieldLabel, mediumDate, money, parseAmount, parseISO, plain, shortDate } from './format'
 import { useFinanceStore } from '@/stores/finance'
 import { showAdvice } from '@/services/advisorToast'
 import { hasFullPlan } from '@/services/plan.service'
@@ -312,8 +385,14 @@ const form = reactive({
   installments: props.transaction?.installments || 1,
   interestRate: props.transaction?.interestRate || 0,
   foreignCurrency: false,
-  eventId: initial?.eventId || ''
+  eventId: initial?.eventId || '',
+  // Préstamo: el gasto es plata prestada / el ingreso es alguien que devuelve
+  loan: initial?.category === 'loan',
+  loanPerson: initial?.loanPerson || ''
 })
+
+// Texto de la notificación del banco: se muestra bloqueado
+const bankText = initial?.bankText || ''
 
 const types: { value: TxType; label: string }[] = [
   { value: 'expense', label: 'Gasto' },
@@ -326,14 +405,69 @@ const maxDate = todayISO()
 const saving = ref(false)
 const amountInput = ref<HTMLInputElement | null>(null)
 
-// ---------- Monto con punto de miles mientras se escribe ----------
+// ---------- Monto con punto de miles y centavos opcionales (coma) ----------
+const amountRaw = ref(amountToInput(form.amount))
 const amountText = computed({
-  get: () => (form.amount ? plain(form.amount) : ''),
+  get: () => amountRaw.value,
   set: (value: string) => {
-    const digits = value.replace(/\D/g, '').slice(0, 12)
-    form.amount = digits ? Number(digits) : 0
+    amountRaw.value = amountInputText(value)
+    form.amount = parseAmount(amountRaw.value)
   }
 })
+// Si el monto cambia por un atajo (pagar el mínimo), se actualiza lo escrito
+watch(
+  () => form.amount,
+  amount => {
+    if (parseAmount(amountRaw.value) !== amount) amountRaw.value = amountToInput(amount)
+  }
+)
+
+// ---------- Préstamos ----------
+function toggleLoan() {
+  form.loan = !form.loan
+  if (form.loan) {
+    form.category = 'loan'
+    form.eventId = ''
+    splitOn.value = false
+  } else if (form.category === 'loan') form.category = ''
+}
+
+const loanPersonInfo = computed(() => {
+  const name = form.loanPerson.trim()
+  return name ? store.people.find(p => p.key === store.personKey(name)) : undefined
+})
+const loanHint = computed(() => {
+  const p = loanPersonInfo.value
+  if (!form.loanPerson.trim()) return 'Queda en Viajes y eventos › Me deben, con lo que te va devolviendo.'
+  if (!p) return 'Persona nueva: se agrega a Me deben.'
+  return p.owed > 0 ? `${p.name} te debe ${money(p.owed)}.` : `${p.name} está a paz y salvo.`
+})
+
+// ---------- Gasto compartido ----------
+const canSplit = computed(() => form.type === 'expense' && !form.loan && !isTransferLeg)
+const initialSplits = initial?.splits || []
+const splitOn = ref(initialSplits.length > 0)
+const splitRows = reactive(
+  initialSplits.length
+    ? initialSplits.map(s => ({ person: s.person, text: amountToInput(s.amount) }))
+    : [{ person: '', text: '' }]
+)
+const splitIncludeMe = ref(true)
+const splits = computed(() =>
+  splitOn.value && canSplit.value
+    ? splitRows.filter(r => r.person.trim() && parseAmount(r.text) > 0).map(r => ({ person: r.person.trim(), amount: parseAmount(r.text) }))
+    : []
+)
+const splitTotal = computed(() => splits.value.reduce((sum, s) => sum + s.amount, 0))
+
+// Reparte el total en partes iguales (con o sin el usuario). Lo que sobra por
+// los centavos queda en la parte del usuario
+function splitEqually() {
+  const n = splitRows.length + (splitIncludeMe.value ? 1 : 0)
+  if (!n || !form.amount) return
+  const share = Math.floor((form.amount / n) * 100) / 100
+  splitRows.forEach(r => (r.text = amountToInput(share)))
+}
 
 // ---------- Cuentas ----------
 const selectedAccount = computed(() => store.getAccountById(form.accountId))
@@ -352,13 +486,20 @@ function setType(type: TxType) {
   form.type = type
   if (type === 'transfer') {
     form.category = ''
-    if (selectedAccount.value?.type === 'credit') form.accountId = ''
+    form.loan = false
   }
 }
 
-// Al pagar, se paga desde cuentas (no desde otra tarjeta)
-const sourceAccounts = computed(() => store.accounts.filter(a => a.type !== 'credit'))
-const destinationAccounts = computed(() => store.accounts.filter(a => a.id !== form.accountId))
+// Desde una tarjeta de crédito es un avance: entra a una cuenta y queda como
+// deuda de la tarjeta, a cuotas. A otra tarjeta solo se paga desde cuentas.
+const isAdvance = computed(() => form.type === 'transfer' && selectedAccount.value?.type === 'credit')
+const sourceAccounts = computed(() => store.accounts)
+const destinationAccounts = computed(() =>
+  store.accounts.filter(a => a.id !== form.accountId && !(isAdvance.value && a.type === 'credit'))
+)
+watch(isAdvance, advance => {
+  if (advance && targetAccount.value?.type === 'credit') form.targetAccountId = ''
+})
 
 const sourceBalance = computed(() =>
   selectedAccount.value && selectedAccount.value.type !== 'credit'
@@ -386,17 +527,17 @@ const payOptions = computed(() => {
     options.push({
       label: 'Pago mínimo',
       hint: st.dueDate ? `Vence el ${shortDate(st.dueDate)} · evita intereses de mora` : 'Evita intereses de mora',
-      amount: Math.round(st.minimumPayment)
+      amount: st.minimumPayment
     })
   } else if (st && st.nextMinimumPayment > 0) {
     options.push({
       label: 'Mínimo al próximo corte',
       hint: st.nextCutoff ? `El mínimo actual ya está pagado · corte del ${shortDate(st.nextCutoff)}` : 'El mínimo actual ya está pagado',
-      amount: Math.round(st.nextMinimumPayment)
+      amount: st.nextMinimumPayment
     })
   }
   if (bal.usedCredit > 0) {
-    options.push({ label: 'Pago total', hint: 'Quedas sin deuda', amount: Math.round(bal.usedCredit) })
+    options.push({ label: 'Pago total', hint: 'Quedas sin deuda', amount: bal.usedCredit })
   }
   return options.filter((o, i, all) => all.findIndex(x => x.amount === o.amount) === i)
 })
@@ -411,7 +552,7 @@ const fxFee = computed(() => Math.round(form.amount * fxRate.value) / 100)
 // ninguno en curso, el campo no se muestra (al editar se conserva el que ya tenga)
 const eventTouched = ref(editing || !!initial?.eventId)
 const eventOptions = computed(() => {
-  if (!hasFullPlan.value || form.type !== 'expense' || isTransferLeg) return []
+  if (!hasFullPlan.value || form.type !== 'expense' || isTransferLeg || form.loan) return []
   const list = store.events.filter(e => store.isEventOngoing(e))
   if (!list.length) return []
   return [
@@ -437,7 +578,7 @@ watch(
 
 // ---------- Cuotas ----------
 const quickInstallments = [1, 3, 6, 12, 24, 36]
-const showInstallments = computed(() => form.type === 'expense' && selectedAccount.value?.type === 'credit')
+const showInstallments = computed(() => ((form.type === 'expense' && !form.loan) || isAdvance.value) && selectedAccount.value?.type === 'credit')
 
 // Al editar se respeta la tasa guardada; en compras nuevas se toma la de la tarjeta
 const rateTouched = ref(editing)
@@ -474,10 +615,13 @@ const missing = computed(() => {
   if (form.type === 'transfer') {
     if (!form.accountId) return 'Elige desde dónde'
     if (!form.targetAccountId) return 'Elige hacia dónde'
+    if (!installmentsOk.value) return 'Revisa las cuotas'
   } else {
-    if (!form.category) return 'Elige una categoría'
+    if (form.loan && !form.loanPerson.trim()) return form.type === 'income' ? '¿Quién te pagó?' : '¿A quién le prestaste?'
+    if (!form.loan && !form.category) return 'Elige una categoría'
     if (!form.accountId) return 'Elige la cuenta'
     if (!installmentsOk.value) return 'Revisa las cuotas'
+    if (splitTotal.value > form.amount) return 'Lo repartido pasa del total'
   }
   if (!form.date) return 'Elige la fecha'
   return ''
@@ -497,6 +641,8 @@ const saveLabel = computed(() => {
   if (missing.value) return missing.value
   if (editing) return 'Guardar cambios'
   if (form.type === 'transfer' && targetAccount.value?.type === 'credit') return `Registrar pago de ${money(form.amount)}`
+  if (isAdvance.value) return 'Registrar avance'
+  if (form.loan) return form.type === 'income' ? 'Registrar pago recibido' : 'Registrar préstamo'
   return form.type === 'income' ? 'Registrar ingreso' : form.type === 'transfer' ? 'Registrar transferencia' : 'Registrar gasto'
 })
 
@@ -523,12 +669,23 @@ async function save() {
       type: form.type,
       amount: form.amount,
       date: form.date,
-      category: form.category,
+      category: form.loan ? 'loan' : form.category,
       accountId: form.accountId,
       description: form.description.trim(),
       paymentMethod: paymentMethodByAccountType[selectedAccount.value?.type || ''] || '',
       tags: props.transaction?.tags || []
     }
+
+    // Lo que no aplica se guarda vacío solo si antes tenía valor (Firestore no acepta undefined)
+    if (bankText) data.bankText = bankText
+    if (form.loan) {
+      data.loanPerson = form.loanPerson.trim()
+      // La persona queda en "Me deben" aunque después se borren sus movimientos
+      await store.addPerson(data.loanPerson)
+    }
+    else if (props.transaction?.loanPerson) data.loanPerson = ''
+    if (splits.value.length || props.transaction?.splits?.length) data.splits = splits.value
+    for (const s of splits.value) await store.addPerson(s.person)
 
     // Firestore no acepta undefined: solo se agregan si es compra con tarjeta
     if (showInstallments.value) {
@@ -572,18 +729,20 @@ async function save() {
 
     if (editing || form.type === 'expense') {
       // El asesor comenta cada gasto nuevo (presupuesto, ritmo del mes, deuda)
-      if (!editing && hasFullPlan.value) showAdvice(store.feedbackFor(data))
+      if (!editing && hasFullPlan.value && !form.loan) showAdvice(store.feedbackFor(data))
       emit('close')
       return
     }
 
     done.value = {
       type: 'income',
-      title: 'Ingreso registrado',
+      title: form.loan ? 'Pago recibido' : 'Ingreso registrado',
       amount: `+${money(form.amount)}`,
       rows: [
         { label: 'Entró a', value: selectedAccount.value?.name || '' },
-        { label: 'Categoría', value: store.getCategoryById(form.category)?.name || '' },
+        form.loan
+          ? { label: `Te pagó ${form.loanPerson.trim()}`, value: loanPersonInfo.value ? `Ahora debe ${money(Math.max(0, loanPersonInfo.value.owed))}` : '' }
+          : { label: 'Categoría', value: store.getCategoryById(form.category)?.name || '' },
         { label: 'Fecha', value: mediumDate(parseISO(form.date)) }
       ]
     }
@@ -599,27 +758,35 @@ async function saveTransfer() {
   const to = targetAccount.value
   if (!from || !to) return
   const isPayment = to.type === 'credit'
+  const advance = from.type === 'credit'
   const note = form.description.trim()
 
-  await store.addTransaction({
+  const out: Omit<Transaction, 'id'> = {
     type: 'expense',
     amount: form.amount,
     date: form.date,
     category: 'transfer',
     accountId: from.id,
-    description: note || (isPayment ? `Pago a ${to.name}` : `Transferencia a ${to.name}`),
-    paymentMethod: 'Transferencia',
-    tags: ['transfer']
-  })
+    description: note || (isPayment ? `Pago a ${to.name}` : advance ? `Avance a ${to.name}` : `Transferencia a ${to.name}`),
+    paymentMethod: advance ? 'Avance' : 'Transferencia',
+    tags: advance ? ['transfer', 'avance'] : ['transfer']
+  }
+  // Avance: la tarjeta lo cobra a cuotas, como una compra
+  if (advance) {
+    out.installments = form.installments
+    out.interestRate = form.installments > 1 ? form.interestRate || 0 : 0
+    out.installmentAmount = installmentAmount.value
+  }
+  await store.addTransaction(out)
   await store.addTransaction({
     type: 'income',
     amount: form.amount,
     date: form.date,
     category: 'transfer',
     accountId: to.id,
-    description: note || (isPayment ? `Pago desde ${from.name}` : `Transferencia desde ${from.name}`),
-    paymentMethod: 'Transferencia',
-    tags: ['transfer']
+    description: note || (isPayment ? `Pago desde ${from.name}` : advance ? `Avance desde ${from.name}` : `Transferencia desde ${from.name}`),
+    paymentMethod: advance ? 'Avance' : 'Transferencia',
+    tags: advance ? ['transfer', 'avance'] : ['transfer']
   })
   emit('saved')
 
@@ -628,14 +795,16 @@ async function saveTransfer() {
     { label: isPayment ? 'Tarjeta' : 'Hacia', value: to.name },
     { label: 'Fecha', value: mediumDate(parseISO(form.date)) }
   ]
-  if (isPayment) {
-    const bal = store.calculateAccountBalance(to.id)
-    rows.push({ label: 'Deuda que queda', value: money(bal.usedCredit) })
-    if (to.creditLimit) rows.push({ label: 'Cupo disponible', value: money(bal.availableCredit) })
+  if (isPayment || advance) {
+    const card = isPayment ? to : from
+    const bal = store.calculateAccountBalance(card.id)
+    if (advance) rows.push({ label: 'Cuotas', value: `${form.installments} de ${money(installmentAmount.value)}` })
+    rows.push({ label: `Deuda de ${card.name}`, value: money(bal.usedCredit) })
+    if (card.creditLimit) rows.push({ label: 'Cupo disponible', value: money(bal.availableCredit) })
   }
   done.value = {
     type: 'transfer',
-    title: isPayment ? 'Pago registrado' : 'Transferencia registrada',
+    title: isPayment ? 'Pago registrado' : advance ? 'Avance registrado' : 'Transferencia registrada',
     amount: money(form.amount),
     rows
   }

@@ -24,9 +24,16 @@ import com.getcapacitor.annotation.PermissionCallback;
 /** Puente entre la app web y el lector de notificaciones nativo. */
 @CapacitorPlugin(
     name = "BankNotifications",
-    permissions = { @Permission(strings = { Manifest.permission.READ_SMS }, alias = "sms") }
+    permissions = {
+        @Permission(strings = { Manifest.permission.READ_SMS }, alias = "sms"),
+        // Android 13+: mostrar el recordatorio de "Por confirmar"
+        @Permission(strings = { Manifest.permission.POST_NOTIFICATIONS }, alias = "notify")
+    }
 )
 public class BankNotificationsPlugin extends Plugin {
+
+    // Ruta pedida al tocar un aviso (la app la toma al abrir con takeRoute)
+    private static String pendingRoute = null;
 
     @Override
     public void load() {
@@ -34,6 +41,52 @@ public class BankNotificationsPlugin extends Plugin {
         KeepAliveWorker.ensureConnected(getContext());
         KeepAliveWorker.schedule(getContext());
         UploadWorker.uploadNow(getContext());
+        if (getActivity() != null) rememberRoute(getActivity().getIntent());
+    }
+
+    // La app ya estaba abierta y se tocó el aviso: va directo a "Por confirmar"
+    @Override
+    protected void handleOnNewIntent(Intent intent) {
+        super.handleOnNewIntent(intent);
+        if (rememberRoute(intent)) {
+            JSObject data = new JSObject();
+            data.put("route", pendingRoute);
+            notifyListeners("openRoute", data, true);
+        }
+    }
+
+    private boolean rememberRoute(Intent intent) {
+        String route = intent == null ? null : intent.getStringExtra(PendingReminder.EXTRA_ROUTE);
+        if (route == null) return false;
+        pendingRoute = route;
+        intent.removeExtra(PendingReminder.EXTRA_ROUTE);
+        return true;
+    }
+
+    @PluginMethod
+    public void takeRoute(PluginCall call) {
+        JSObject result = new JSObject();
+        result.put("route", pendingRoute);
+        pendingRoute = null;
+        call.resolve(result);
+    }
+
+    // Cuántos movimientos hay en "Por confirmar": con alguno, avisa cada 10 min
+    @PluginMethod
+    public void setPendingCount(PluginCall call) {
+        int count = call.getInt("count", 0);
+        PendingReminder.setCount(getContext(), count);
+        // Android 13+: la primera vez pide permiso para mostrar el aviso
+        if (count > 0 && android.os.Build.VERSION.SDK_INT >= 33 && getPermissionState("notify") != PermissionState.GRANTED) {
+            requestPermissionForAlias("notify", call, "notifyPermissionCallback");
+            return;
+        }
+        call.resolve();
+    }
+
+    @PermissionCallback
+    private void notifyPermissionCallback(PluginCall call) {
+        call.resolve();
     }
 
     private boolean isPermissionGranted() {
@@ -101,6 +154,7 @@ public class BankNotificationsPlugin extends Plugin {
     @PluginMethod
     public void clearSession(PluginCall call) {
         PendingStore.get(getContext()).clearSession();
+        PendingReminder.setCount(getContext(), 0);
         call.resolve();
     }
 

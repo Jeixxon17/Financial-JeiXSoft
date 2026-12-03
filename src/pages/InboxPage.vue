@@ -305,7 +305,9 @@ function prefillFor(item: PendingItem): Partial<Transaction> {
     amount: item.amount || 0,
     date: item.date || toISODate(new Date(item.receivedAt)),
     accountId: accountFor(item)?.id || '',
-    description: item.description,
+    // El texto del banco queda bloqueado; la descripción la escribe el usuario
+    bankText: item.description || item.title || '',
+    description: '',
     category
   }
 }

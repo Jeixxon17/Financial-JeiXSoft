@@ -27,7 +27,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Capacitor } from '@capacitor/core'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import LandingPage from '@/pages/LandingPage.vue'
 import LegalPage from '@/pages/LegalPage.vue'
 import LegalGate from '@/components/legal/LegalGate.vue'
@@ -42,10 +42,11 @@ import PlanLockedPage from '@/pages/PlanLockedPage.vue'
 import { hasFullPlan, planUi, type ProFeature } from '@/services/plan.service'
 import appIcon from '@/assets/brand/tuplata-app-icon.svg'
 import { authState, initAuth, lockApp } from '@/services/auth.service'
-import { flushNotifications, watchNotificationSession } from '@/services/notificationListener'
+import { flushNotifications, listenOpenRoute, syncPendingReminder, watchNotificationSession } from '@/services/notificationListener'
 
 const store = useFinanceStore()
 const currentRoute = useRoute()
+const router = useRouter()
 
 // La app es para Android: en el navegador se abre primero la landing para descargarla.
 // "Iniciar sesión" lleva al acceso (versión web) y al cerrar sesión se vuelve a la landing.
@@ -86,10 +87,20 @@ function onVisibilityChange() {
   }
 }
 
+// Recordatorio en el celular cada 10 min mientras haya algo en "Por confirmar"
+watch(
+  () => [store.loaded.pending, store.pendingTransactions.length, authState.unlocked] as const,
+  ([loaded, count, unlocked]) => {
+    if (loaded && unlocked) syncPendingReminder(count)
+  }
+)
+
 onMounted(() => {
   initAuth()
   // App Android: el lector nativo sube las notificaciones de los bancos solo
   watchNotificationSession()
+  // Al tocar el recordatorio se abre "Por confirmar" (después del PIN)
+  listenOpenRoute(route => router.push(route))
   document.addEventListener('visibilitychange', onVisibilityChange)
 })
 

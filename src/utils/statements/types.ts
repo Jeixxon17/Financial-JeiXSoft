@@ -32,6 +32,9 @@ export interface ParsedStatement {
   // La deuda total es la de la fecha del extracto e incluye compras que aún no
   // se facturan (ADDI); si no, es la deuda al corte (NU)
   debtIncludesUnbilled?: boolean
+  // Cupo total y cupo usado al corte, si el extracto los trae (NU)
+  creditLimit?: number
+  limitUsed?: number
 }
 
 export interface PreviousCredit {

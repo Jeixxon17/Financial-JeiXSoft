@@ -11,7 +11,14 @@ import type {
   PendingTransaction,
   SavingsGoal,
   SpendingEvent,
+  Person,
 } from "@/interfaces";
+import {
+  createPersonService,
+  deletePersonService,
+  getPeopleService,
+  renamePersonService,
+} from "@/services/person.service";
 import {
   createEventService,
   deleteEventService,
@@ -42,7 +49,7 @@ import {
 } from "@/utils/plan";
 
 import { getCurrentMonth, getMonthRange } from "@/utils/formatters";
-import { calculateCreditStatement, creditInterestUntil, creditLimitState, creditTransactions, outsideLimitDebt } from "@/utils/creditStatement";
+import { calculateCreditStatement, cents, creditInterestUntil, creditLimitState, creditTransactions, outsideLimitDebt } from "@/utils/creditStatement";
 import { fxFee, trmForCharge, usdToCop } from "@/utils/exchange";
 import {
   addDaysISO,
@@ -97,6 +104,10 @@ import {
 } from "@/services/category.service";
 
 const DEBT_PREFIX = "debt-";
+
+// Categorías que no son gasto ni ingreso: transferencias y préstamos (mueven
+// plata entre cuentas o hacia alguien que la devuelve)
+export const isInternalCategory = (id: string) => id === "transfer" || id === "loan";
 
 const CATEGORY_COLORS = [
   "#f43f5e",
@@ -220,6 +231,7 @@ export const useFinanceStore = defineStore("finance", () => {
     budgets: false,
     goals: false,
     events: false,
+    people: false,
   });
 
   const accounts = ref<Account[]>([]);
@@ -441,13 +453,13 @@ PAYCHECKS
 
   const monthIncome = computed(() =>
     monthTransactions.value
-      .filter((t) => t.type === "income" && t.category !== "transfer")
+      .filter((t) => t.type === "income" && !isInternalCategory(t.category))
       .reduce((sum, t) => sum + t.amount, 0),
   );
 
   const monthExpenses = computed(() =>
     monthTransactions.value
-      .filter((t) => t.type === "expense" && t.category !== "transfer")
+      .filter((t) => t.type === "expense" && !isInternalCategory(t.category))
       .reduce((sum, t) => sum + t.amount, 0),
   );
 
@@ -829,6 +841,7 @@ const remaining = computed(() =>
       loadBudgets(),
       loadSavingsGoals(),
       loadEvents(),
+      loadPeople(),
     ]);
     await migrateCategories(categories.value.length === 0);
     await processRecurringExpenses();
@@ -971,7 +984,7 @@ const remaining = computed(() =>
 
     [...transactions.value, ...recurringExpenses.value].forEach((item) => {
       const id = item.category;
-      if (id && id !== "transfer" && !categories.value.some((c) => c.id === id)) {
+      if (id && !isInternalCategory(id) && !categories.value.some((c) => c.id === id)) {
         missing.add(id);
       }
     });
@@ -1120,7 +1133,7 @@ const remaining = computed(() =>
 
   // Solo los gastos cuentan en un evento (no ingresos ni transferencias)
   function isEventExpense(t: Pick<Transaction, "type" | "category">) {
-    return t.type === "expense" && t.category !== "transfer";
+    return t.type === "expense" && !isInternalCategory(t.category);
   }
 
   function inEventRange(e: Pick<SpendingEvent, "startDate" | "endDate">, date: string) {
@@ -1152,6 +1165,106 @@ const remaining = computed(() =>
         .sort((a, b) => b.amount - a.amount),
     };
   }
+
+  // =========================================
+  // PRÉSTAMOS Y GASTOS COMPARTIDOS ("Me deben")
+  // =========================================
+
+  // Cuánto le debe cada persona al usuario. Sale de los movimientos:
+  // + préstamos (gasto 'loan'), + su parte de gastos compartidos (splits),
+  // − lo que ha devuelto (ingreso 'loan')
+  const personKey = (name: string) => normalizeName(name).replace(/\s+/g, " ");
+
+  // Personas creadas a mano (aparecen aunque aún no tengan movimientos)
+  const savedPeople = ref<Person[]>([]);
+
+  async function loadPeople() {
+    try {
+      savedPeople.value = await getPeopleService();
+    } catch (error) {
+      console.error("Error loading people", error);
+    } finally {
+      loaded.people = true;
+    }
+  }
+
+  // Crea la persona (si ya existe con ese nombre, devuelve la que hay)
+  async function addPerson(name: string) {
+    const clean = name.trim();
+    const existing = savedPeople.value.find((p) => personKey(p.name) === personKey(clean));
+    if (existing) return existing.id;
+    const id = await createPersonService({ name: clean, createdAt: todayISO() });
+    savedPeople.value.push({ id, name: clean, createdAt: todayISO() });
+    return id;
+  }
+
+  // Cambia el nombre en la persona y en todos sus movimientos
+  async function renamePerson(key: string, name: string) {
+    const clean = name.trim();
+    const saved = savedPeople.value.find((p) => personKey(p.name) === key);
+    const loans = transactions.value.filter((t) => t.category === "loan" && t.loanPerson && personKey(t.loanPerson) === key).map((t) => t.id);
+    const splits = transactions.value
+      .filter((t) => t.splits?.some((s) => personKey(s.person) === key))
+      .map((t) => ({ id: t.id, splits: t.splits!.map((s) => (personKey(s.person) === key ? { ...s, person: clean } : s)) }));
+    const id = saved?.id || (await createPersonService({ name: clean, createdAt: todayISO() }));
+    await renamePersonService(id, clean, loans, splits);
+    await Promise.all([loadPeople(), loadTransactions()]);
+  }
+
+  // Solo se borra la persona; sus movimientos se quedan
+  async function deletePerson(key: string) {
+    const saved = savedPeople.value.find((p) => personKey(p.name) === key);
+    if (!saved) return;
+    await deletePersonService(saved.id);
+    savedPeople.value = savedPeople.value.filter((p) => p.id !== saved.id);
+  }
+
+  const people = computed(() => {
+    const map = new Map<
+      string,
+      { key: string; name: string; saved: boolean; owed: number; lent: number; shared: number; paid: number; entries: { tx: Transaction; kind: "lent" | "split" | "paid"; amount: number }[] }
+    >();
+    const entry = (name: string) => {
+      const key = personKey(name);
+      if (!map.has(key)) map.set(key, { key, name: name.trim(), saved: false, owed: 0, lent: 0, shared: 0, paid: 0, entries: [] });
+      return map.get(key)!;
+    };
+
+    for (const p of savedPeople.value) {
+      const e = entry(p.name);
+      e.name = p.name;
+      e.saved = true;
+    }
+
+    for (const t of transactions.value) {
+      if (t.category === "loan" && t.loanPerson?.trim()) {
+        const p = entry(t.loanPerson);
+        if (t.type === "expense") {
+          p.lent += t.amount;
+          p.entries.push({ tx: t, kind: "lent", amount: t.amount });
+        } else if (t.type === "income") {
+          p.paid += t.amount;
+          p.entries.push({ tx: t, kind: "paid", amount: t.amount });
+        }
+      }
+      for (const s of t.splits || []) {
+        if (!s.person?.trim() || !(s.amount > 0)) continue;
+        const p = entry(s.person);
+        p.shared += s.amount;
+        p.entries.push({ tx: t, kind: "split", amount: s.amount });
+      }
+    }
+
+    return [...map.values()]
+      .map((p) => ({
+        ...p,
+        owed: cents(p.lent + p.shared - p.paid),
+        entries: p.entries.sort((a, b) => b.tx.date.localeCompare(a.tx.date)),
+      }))
+      .sort((a, b) => b.owed - a.owed || a.name.localeCompare(b.name, "es"));
+  });
+
+  const totalOwedToMe = computed(() => people.value.reduce((sum, p) => sum + Math.max(0, p.owed), 0));
 
   // Ahorro que piden las metas en el mes (para el plan y las quincenas)
   function goalsSavingsFor(monthKey: string): number {
@@ -1249,6 +1362,7 @@ const remaining = computed(() =>
   function getCategoryById(id: string): Category | undefined {
     const found = categories.value.find((c) => c.id === id);
     if (found) return found;
+    if (id === "loan") return { id, name: "Préstamo", icon: "🤝", color: "#7ee6e6", type: "both" };
 
     const legacy = LEGACY_CATEGORIES.find((c) => c.id === id);
     if (legacy) return legacy;
@@ -1312,7 +1426,7 @@ const remaining = computed(() =>
         usedCredit = 0;
       }
 
-      usedCredit = Math.round(usedCredit);
+      usedCredit = cents(usedCredit);
 
       // Si se cuadró con el banco, cupo y Crédito Grande salen de esos valores
       // más las compras y pagos posteriores (solo capital)
@@ -1322,7 +1436,7 @@ const remaining = computed(() =>
       // gastan cupo
       const separateDebt = Math.min(
         usedCredit,
-        limitState ? limitState.separatePending : Math.round(outsideLimitDebt(account)),
+        limitState ? limitState.separatePending : cents(outsideLimitDebt(account)),
       );
 
       // Cupo gastado: el que reportó el banco si lo hay; si no, la deuda sin
@@ -1448,6 +1562,14 @@ const remaining = computed(() =>
     eventForDate,
     eventSummary,
     isEventOngoing,
+    // PRÉSTAMOS
+    people,
+    loadPeople,
+    addPerson,
+    renamePerson,
+    deletePerson,
+    personKey,
+    totalOwedToMe,
     // PLAN Y ASESOR
     emergencyFund,
     currentPlan,

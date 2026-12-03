@@ -15,7 +15,8 @@ export const USER_COLLECTIONS = [
   'pendingTransactions',
   'budgets',
   'savingsGoals',
-  'events'
+  'events',
+  'people'
 ] as const
 
 export function setDataRoot(userId: string | null) {

@@ -44,7 +44,8 @@ Contexto del proyecto para trabajar en él. Todo en español: la app, los textos
 - **Commit y push solo cuando Jeison lo pide** ("commit y push"). Nunca incluir `node_modules`, `dist` ni compilados: agregar los archivos con `git add` uno por uno.
 - Nunca poner en el código ni en commits datos personales: contraseñas de PDF, número de documento, montos reales en comentarios. Los comentarios de los parsers usan montos de ejemplo.
 - Los extractos los sube el usuario en la app; no copiar sus PDFs a carpetas servidas ni escribir su contraseña en formularios.
-- Montos en pesos sin decimales y con punto de miles (`$ 1.578.005`).
+- Montos en pesos con punto de miles (`$ 1.578.005`) y centavos solo si los tienen (`$ 51.833,05`). Se escriben con `parseAmount`/`amountInputText` (+ `@beforeinput="decimalDot"`) de `components/tp/format.ts`; las tarjetas redondean a centavos (`cents`), no al peso.
+- Movimientos: `bankText` (texto de la notificación, no se edita) aparte de `description`; títulos con `txTitle`. Préstamos con categoría interna `loan` + `loanPerson` y gastos compartidos con `splits`: `store.people` arma "Me deben" (pestaña de `EventsPage`). `isInternalCategory` (transfer/loan) los saca de gastos e ingresos. Avances: transferencia desde una tarjeta, a cuotas.
 
 ## Estructura
 

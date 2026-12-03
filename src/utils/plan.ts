@@ -155,7 +155,7 @@ export interface MonthPlan {
 }
 
 export function isObligationCategory(categoryId: string): boolean {
-  return categoryId.startsWith('debt-') || categoryId === 'transfer' || categoryId === 'deferred'
+  return categoryId.startsWith('debt-') || categoryId === 'transfer' || categoryId === 'deferred' || categoryId === 'loan'
 }
 
 export function monthPlan(opts: {

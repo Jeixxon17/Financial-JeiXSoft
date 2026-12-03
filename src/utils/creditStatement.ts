@@ -223,10 +223,16 @@ export function creditLimitState(
 
   const separateTotal = (account.deferredDebts || []).filter(d => d.outsideLimit).reduce((s, d) => s + d.amount, 0)
   return {
-    limitUsed: Math.max(0, Math.round(anchor.amount + purchases - freedLimit)),
-    separatePending: Math.max(0, Math.round(separateTotal - paidSeparate))
+    limitUsed: Math.max(0, cents(anchor.amount + purchases - freedLimit)),
+    separatePending: Math.max(0, cents(separateTotal - paidSeparate))
   }
 }
+
+// Redondeo a centavos (los bancos cobran con decimales)
+export const cents = (n: number) => Math.round(n * 100) / 100
+
+// Lo que falta pagar: menos de un peso es estar al día
+const dueAmount = (n: number) => (n < 1 ? 0 : cents(n))
 
 function paidUntil(accountTxs: Transaction[], dateISO: string): number {
   return accountTxs
@@ -267,7 +273,10 @@ export function statementAdjustmentsUntil(
         adjustment -
         paidUntil(accountTxs, cutoffISO)
 
-      adjustment += minimums[cutoffISO] - Math.max(0, computed)
+      // Sin recortar en 0: si en la app los pagos pasan lo facturado (pagos de
+      // más o en otra fecha), igual el mínimo al corte queda el del banco.
+      // Antes con Math.max(0, …) el mínimo salía casi en cero (ej: NU en $ 500)
+      adjustment += minimums[cutoffISO] - computed
     })
 
   return adjustment
@@ -320,12 +329,12 @@ export function calculateCreditStatement(
       : dateInMonth(lastCutoff.getFullYear(), lastCutoff.getMonth() + 1, account.paymentDate)
   }
 
-  const minimumPayment = Math.max(0, Math.round(totalBilled - totalPaid))
+  const minimumPayment = dueAmount(totalBilled - totalPaid)
 
   const nextBilled =
     billedUntil(accountTxs, cutoffDay, monthIndexOf(nextCutoff)) +
     statementAdjustmentsUntil(account, transactions, nextCutoff)
-  const nextMinimumPayment = Math.max(0, Math.round(nextBilled - totalPaid))
+  const nextMinimumPayment = dueAmount(nextBilled - totalPaid)
 
   return {
     lastCutoff,
@@ -333,7 +342,7 @@ export function calculateCreditStatement(
     dueDate,
     daysToDue: dueDate ? daysBetween(today, dueDate) : null,
     minimumPayment,
-    totalBilled: Math.round(totalBilled),
+    totalBilled: cents(totalBilled),
     totalPaid,
     nextMinimumPayment,
     isMinimumCovered: minimumPayment === 0

@@ -25,6 +25,9 @@ interface BankNotificationsPlugin {
   clearSession(): Promise<void>
   flush(): Promise<void>
   readBankSms(options: { from: number; to: number }): Promise<{ messages: PendingTransaction[] }>
+  setPendingCount(options: { count: number }): Promise<void>
+  takeRoute(): Promise<{ route?: string | null }>
+  addListener(event: 'openRoute', cb: (data: { route: string }) => void): Promise<{ remove: () => Promise<void> }>
 }
 
 const BankNotifications = registerPlugin<BankNotificationsPlugin>('BankNotifications')
@@ -76,6 +79,24 @@ export async function requestBatteryExemption() {
 // Sube lo que haya pendiente en el celular
 export async function flushNotifications() {
   if (canReadNotifications) await BankNotifications.flush()
+}
+
+// ---------- Recordatorio de "Por confirmar" ----------
+// Con algo pendiente, el celular avisa cada 10 minutos; con 0 se apaga.
+// La primera vez Android 13+ pide permiso para mostrar notificaciones.
+let lastCount = -1
+export function syncPendingReminder(count: number) {
+  if (!canReadNotifications || count === lastCount) return
+  lastCount = count
+  BankNotifications.setPendingCount({ count }).catch(error => console.error('Error con el recordatorio', error))
+}
+
+// Al tocar el aviso se abre la app en esa ruta (ej: /inbox)
+export async function listenOpenRoute(open: (route: string) => void) {
+  if (!canReadNotifications) return
+  await BankNotifications.addListener('openRoute', ({ route }) => route && open(route))
+  const { route } = await BankNotifications.takeRoute()
+  if (route) open(route)
 }
 
 // SMS del banco guardados en el celular entre dos fechas (YYYY-MM-DD, ambas

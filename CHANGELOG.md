@@ -5,6 +5,56 @@ cuando lo hecho se sube a GitHub; mientras no se suba, los cambios se anotan
 en la versión en curso. La versión vive en `package.json` y de ahí la toman
 la app web, la PWA y el APK de Android (se ve en el menú y en la pantalla del PIN).
 
+## 2.4 — 2026-12-03 · Préstamos, decimales y recordatorios
+
+### Montos con decimales
+- Los montos se pueden escribir con centavos (coma: `51.833,05`; si el teclado
+  solo tiene punto, se vuelve coma). Se muestran con centavos solo si los tienen.
+- El pago mínimo, la deuda y el cupo de las tarjetas ya no se redondean al peso:
+  quedan igual que en el banco. Pagar el mínimo usa el valor exacto.
+
+### Recordatorio de "Por confirmar" (Android)
+- Mientras haya algo en "Por confirmar", el celular avisa cada 10 minutos
+  ("Tienes N movimientos por confirmar"); con 0 pendientes se apaga solo y quita
+  el aviso. Al tocarlo se abre "Por confirmar".
+- Nativo: `PendingReminder` + `ReminderReceiver` (alarma que funciona en reposo;
+  exacta si Android lo permite, `SCHEDULE_EXACT_ALARM`, si no aproximada). La app le pasa la cantidad real (`setPendingCount`) y el lector suma
+  uno por cada notificación nueva del banco. Se retoma al encender el celular y
+  se apaga al cerrar sesión. Android 13+ pide permiso de notificaciones la
+  primera vez que hay pendientes.
+
+### Mensaje del banco
+- Al confirmar desde "Por confirmar", el texto de la notificación queda fijo
+  ("Mensaje del banco", no se edita) y aparte se escribe una descripción propia.
+  En las listas se ve la descripción propia y, si no hay, el mensaje del banco.
+
+### Me deben: préstamos y gastos compartidos
+- Viajes y eventos tiene la pestaña "Me deben". Las personas se crean como los
+  viajes ("Agregar persona", `users/{uid}/people`) y cada una muestra cuánto se
+  le ha prestado, cuánto debe, lo que ha pagado (barra de avance) y su estado:
+  Debe, Pagado o Sin préstamos. En su detalle: "Prestarle", "Registrar pago",
+  historial, cambiar nombre (también en sus movimientos) y eliminar (si no
+  tiene movimientos). Registrar un préstamo a un nombre nuevo crea la persona.
+- Al registrar un gasto: "Es un préstamo" (a quién se le prestó; no cuenta como
+  gasto) o "Dividir con otras personas" (lo de cada quien, con partes iguales
+  contándose o no). Al registrar un ingreso: "Me pagaron un préstamo".
+- Los préstamos usan la categoría interna `loan` (como las transferencias, no
+  entran en gastos, ingresos, presupuesto ni eventos).
+
+### Cuentas y tarjetas
+- Avances: en Transferir se puede salir desde una tarjeta de crédito hacia una
+  cuenta, a cuotas y con interés (queda como deuda de la tarjeta).
+- "Cuadrar con el banco" pide lo que muestra la app del banco: cupo total, deuda
+  total en pesos, deuda en dólares (con la TRM de hoy), cupo disponible y el pago
+  mínimo que falta. Muestra cómo queda antes de guardar.
+- Cuentas de ahorro/débito/efectivo: "Ajustar saldo" al saldo real del banco
+  (ajusta el saldo inicial, sin crear gastos ni ingresos).
+- Pago mínimo del extracto: si en la app los pagos pasaban lo facturado al
+  corte, el mínimo quedaba casi en cero (NU mostraba $ 500 en vez de
+  $ 51.833,05). Ahora el mínimo al corte queda siempre el del extracto.
+- Extracto de NU: también lee el cupo definido y el usado. Antes la app seguía
+  con el cupo viejo y el disponible podía quedar en negativo.
+
 ## 2.3 — 2026-11-13 · Terminar eventos
 
 ### Viajes y eventos

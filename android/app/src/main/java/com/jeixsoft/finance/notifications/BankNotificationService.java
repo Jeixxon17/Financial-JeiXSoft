@@ -210,6 +210,8 @@ public class BankNotificationService extends NotificationListenerService {
         if (PendingStore.get(this).enqueue(item)) {
             Log.i(TAG, "Guardada notificación de " + pkg);
             UploadWorker.uploadNow(this);
+            // Uno más en "Por confirmar": empieza (o sigue) el recordatorio cada 10 min
+            PendingReminder.bump(this);
         }
     }
 

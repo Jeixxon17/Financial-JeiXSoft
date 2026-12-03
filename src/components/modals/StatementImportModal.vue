@@ -381,11 +381,19 @@ async function apply() {
       placeholder.installments = Math.max(1, Math.round(placeholder.amount / previousMonthly.value))
     }
 
-    await store.updateAccount(accountId, {
+    const updates: Partial<Account> = {
       statementMinimums: { ...(props.account.statementMinimums || {}), [billingCutoff.value]: st.minimumPayment },
       paymentDate: Number(st.dueDate.slice(8, 10)),
       deferredDebts: deferred
-    })
+    }
+    // Cupo según el extracto: el usado al corte queda como punto de partida del
+    // cupo (antes la app seguía con el cupo y lo usado de antes y el disponible
+    // podía salir negativo). Si el banco ya subió el cupo, se corrige después con "Cuadrar".
+    if (st.creditLimit && st.creditLimit > (props.account.creditLimit || 0)) updates.creditLimit = st.creditLimit
+    if (st.limitUsed !== undefined && !st.debtIncludesUnbilled) {
+      updates.limitUsedAnchor = { amount: st.limitUsed, date: st.cutoffDate, minimumCovered: st.minimumPayment === 0 }
+    }
+    await store.updateAccount(accountId, updates)
 
     const left = deferred.find(d => d.description.startsWith('Ajuste deuda total'))?.amount || 0
     resultText.value =
